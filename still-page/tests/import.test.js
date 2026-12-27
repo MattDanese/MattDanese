@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/logic.js';
@@ -92,4 +93,31 @@ test('one photo without a date does not disturb the order of the rest', () => {
   const f = (name, taken = null) => ({ name, taken });
   const got = L.pageOrder([f('IMG_4.HEIC', '2026:12:27 10:00:01'), f('IMG_3.HEIC', '2026:12:27 10:00:03'), f('IMG_5.HEIC'), f('IMG_9.HEIC', '2026:12:27 10:00:02')]);
   assert.deepEqual(got.map((x) => x.name), ['IMG_4.HEIC', 'IMG_5.HEIC', 'IMG_9.HEIC', 'IMG_3.HEIC']);
+});
+
+test('restoring adds what is missing and never changes a page that is here', () => {
+  const mine = page('2024-01-16', { text: 'edited later', photos: ['a'] });
+  const r = L.mergeRestore([mine], [page('2024-01-16', { text: 'old', photos: ['a', 'b'] }), page('2024-01-17', { photos: ['c'] }), { id: 'junk' }]);
+  assert.deepEqual(r.add.map((e) => e.id), ['2024-01-17']);
+  assert.equal(r.kept, 1);
+  assert.deepEqual([...r.wanted].sort(), ['a', 'c']);
+});
+
+test('the page check finds missing photos, doubled days and long gaps', () => {
+  const e = [page('2024-01-16'), page('2024-01-17', { photos: ['x', 'y'] }), page('2024-03-01', { photos: ['gone'] }), { id: 's', type: 'sit', day: '2024-03-02', createdAt: 1, seconds: 60 }];
+  const a = L.audit(e, new Set(['p2024-01-16', 'x', 'y', 'w1']), ['w1', 'w2']);
+  assert.deepEqual(a.missing, ['2024-03-01']);
+  assert.deepEqual(a.crowded, [{ day: '2024-01-17', n: 2 }]);
+  assert.deepEqual(a.gaps, [{ from: '2024-01-17', to: '2024-03-01', n: 43 }]);
+  assert.deepEqual([a.pages, a.sits, a.days, a.photos, a.waiting, a.lostWaiting], [3, 1, 3, 4, 2, 1]);
+  assert.equal(L.audit([], new Set()).first, null);
+});
+
+// Journals live only on the phone, under this database name and layout. If this test fails, an update
+// is about to hide or lose real pages: add a migration that keeps every record instead of changing it.
+test('updates keep reading the same database', () => {
+  const src = readFileSync(new URL('../js/store.js', import.meta.url), 'utf8');
+  assert.match(src, /indexedDB\.open\('still-page', 1\)/);
+  assert.deepEqual([...src.matchAll(/createObjectStore\('(\w+)'(.*?)\);/g)].map((m) => m[1] + m[2]), ["entries, { keyPath: 'id' }", "photos, { keyPath: 'id' }", 'kv']);
+  assert.doesNotMatch(src, /deleteDatabase|deleteObjectStore/);
 });

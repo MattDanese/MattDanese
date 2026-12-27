@@ -20,6 +20,7 @@ async function load() {
   return q;
 }
 export const waiting = async () => (await load()).items.length;
+export const queued = async () => (await load()).items.map((i) => i.photo);
 
 // The picker's input is held here until its photos are read, so the browser cannot discard it.
 let source = null;

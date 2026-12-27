@@ -333,3 +333,24 @@ export function validEntry(e) {
     ((e.type === 'sit' && Number.isFinite(e.seconds) && e.seconds >= 0) ||
       (e.type === 'journal' && typeof e.text === 'string' && Array.isArray(e.photos) && e.photos.every((p) => typeof p === 'string')));
 }
+
+// ---------- looking after a large journal ----------
+// `stored` holds the ids of photos that really open, `queued` the ones still waiting for a date.
+export function audit(entries, stored, queued = []) {
+  const pages = entries.filter((e) => e.type === 'journal'), used = new Set(entries.flatMap((e) => e.photos || []));
+  const byDay = {};
+  for (const e of pages) byDay[e.day] = (byDay[e.day] || 0) + Math.max(1, e.photos.length);
+  const days = Object.keys(byDay).sort(), gaps = [];
+  for (let i = 1; i < days.length; i++) { const n = daysBetween(days[i - 1], days[i]) - 1; if (n >= 14) gaps.push({ from: days[i - 1], to: days[i], n }); }
+  return {
+    pages: pages.length, sits: entries.length - pages.length, days: days.length, first: days[0] || null, last: days.at(-1) || null, photos: used.size,
+    missing: pages.filter((e) => e.photos.some((p) => !stored.has(p))).map((e) => e.day).sort(),
+    waiting: queued.length, lostWaiting: queued.filter((p) => !stored.has(p)).length,
+    crowded: days.filter((d) => byDay[d] > 1).map((day) => ({ day, n: byDay[day] })), gaps: gaps.sort((a, b) => b.n - a.n),
+  };
+}
+// Restoring never changes a page that is already here: it may have been edited since the backup.
+export function mergeRestore(current, incoming) {
+  const have = new Set(current.map((e) => e.id)), add = incoming.filter((e) => validEntry(e) && !have.has(e.id));
+  return { add, kept: incoming.filter((e) => have.has(e?.id)).length, wanted: new Set([...current, ...add].flatMap((e) => e.photos || [])) };
+}
