@@ -283,3 +283,10 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--celadon); }
 .zoom .full { margin: 0; }
 .zoom[aria-pressed=true] { height: 68dvh; overflow: auto; overscroll-behavior: contain; }
 .zoom[aria-pressed=true] .full { width: 250%; max-width: none; border-radius: 0; }
+
+/* ---------- file fields ---------- */
+.file-btn { position: relative; overflow: hidden; cursor: pointer; }
+.file-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.file-btn input::file-selector-button { width: 100%; height: 100%; cursor: pointer; }
+.file-btn:focus-within { outline: 2px solid var(--celadon); outline-offset: 3px; }
+#im-wait { margin-top: 14px; }

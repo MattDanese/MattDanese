@@ -4,7 +4,7 @@ import * as L from './logic.js';
 import { FEELINGS, STYLES, lineFor, styleName } from './practice.js';
 import { THEMES, drawPrompt } from './prompts.js';
 import * as store from './store.js';
-import { $, $$, ask, closeSheet, dayName, ensoTag, esc, fail, icon, on, openSheet, paint, plural, refresh, removeEntry, saveEntry, setSetting, state, toast } from './ui.js';
+import { $, $$, ask, closeSheet, dayName, ensoTag, esc, fail, fileButton, icon, on, openSheet, paint, plural, refresh, removeEntry, saveEntry, setSetting, state, toast } from './ui.js';
 
 const DRAFT = 'stillpage.draft', SIT = 'stillpage.sit';
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -124,12 +124,11 @@ function drawJournal() {
         <button class="chip" data-act="jTimer" id="wtimer">${icon('clock')}<span>Timer</span></button>
         <span class="words" id="words"></span>
       </div>
-    </footer>
-    <input type="file" id="photo" accept="image/*" multiple hidden>`, 'session journal');
+    </footer>`, 'session journal');
 
   const text = $('#text', root);
   text?.addEventListener('input', () => { d.text = text.value; meter(); saveDraft(); });
-  $('#photo', root).addEventListener('change', takePhotos);
+  $('#photo', root)?.addEventListener('change', takePhotos);
   $('#ptheme', root)?.addEventListener('change', async (e) => { await setSetting({ promptTheme: e.target.value }); givePrompt(); });
   if (text && !paper && !p && !d.text) text.focus({ preventScroll: true });
   meter();
@@ -141,7 +140,7 @@ const s = () => state.settings;
 
 const paperBody = (d, p) => `
   ${p ? '' : '<p class="paper-lead">Open your journal and fill one page. Write whatever comes, without stopping to fix it.</p>'}
-  <button class="photo-drop" data-act="jPhoto">${icon('camera')}<span>${d.photos.length ? 'Add another page' : 'Take a photo of your page'}</span></button>
+  ${fileButton(`${icon('camera')}<b>${d.photos.length ? 'Add another page' : 'Take a photo of your page'}</b>`, 'id="photo" accept="image/*" multiple', 'photo-drop')}
   ${photoStrip(d)}
   <label class="field"><span>A few words to find it by later (optional)</span><textarea id="text" class="short" rows="2">${esc(d.text)}</textarea></label>`;
 const photoStrip = (d) => d.photos.length ? `<div class="strip">${d.photos.map((id, i) => `<figure><img data-photo="${esc(id)}" alt="Journal page ${i + 1}"><button class="icon-btn" data-act="jDropPhoto" data-id="${esc(id)}" aria-label="Remove photo ${i + 1}">${icon('close')}</button></figure>`).join('')}</div>` : '';
@@ -251,7 +250,6 @@ on({
   jMethod: async ({ m }) => { draft.method = m; if (!draft.entryId) await setSetting({ method: m }); drawJournal(); },
   jPrompt: givePrompt,
   jNoPrompt: () => { draft.prompt = null; saveDraft(); drawJournal(); },
-  jPhoto: () => $('#photo', root).click(),
   jDropPhoto: async ({ id }) => {
     draft.photos = draft.photos.filter((p) => p !== id);
     if (!draft.original?.includes(id)) await store.deletePhotos([id]);

@@ -1,6 +1,6 @@
 // Network first, so updates show up right away; the cached copy when offline or on a slow line.
 const PREFIX = 'still-page-';
-const CACHE = PREFIX + 'v3';
+const CACHE = PREFIX + 'v4';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['app', 'session', 'views', 'ui', 'logic', 'store', 'audio', 'enso', 'practice', 'prompts', 'push', 'importer', 'zip'].map((f) => `js/${f}.js`),
   ...['shippori-mincho-latin-400', 'shippori-mincho-latin-600', 'zen-kaku-gothic-new-latin-400', 'zen-kaku-gothic-new-latin-500', 'zen-kaku-gothic-new-latin-700'].map((f) => `fonts/${f}-normal.woff2`)];

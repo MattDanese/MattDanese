@@ -4,7 +4,7 @@
 import * as L from './logic.js';
 import { hide, show } from './session.js';
 import * as store from './store.js';
-import { $, ask, closeSheet, esc, fail, icon, on, openSheet, plural, refresh, removeEntry, saveEntry, state, toast } from './ui.js';
+import { $, ask, closeSheet, esc, fail, fileButton, icon, on, openSheet, plural, refresh, removeEntry, saveEntry, state, toast } from './ui.js';
 
 let q = null; // { items: [{ photo, hash }], last: [day before last, last], added }
 let undo = []; // only for this sitting
@@ -20,14 +20,22 @@ async function load() {
 }
 export const waiting = async () => (await load()).items.length;
 
-const input = document.createElement('input');
-Object.assign(input, { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'import-files' });
-document.body.append(input);
-input.addEventListener('change', () => {
-  const files = [...input.files];
-  input.value = '';
+// The picker's input is held here until its photos are read, so the browser cannot discard it.
+let source = null;
+const PICK = 'data-import accept="image/*" multiple';
+document.addEventListener('change', (e) => {
+  if (!e.target.matches?.('[data-import]')) return;
+  source = e.target;
+  const files = [...source.files];
   if (files.length) take(files).catch(fail);
+  else nothing();
 });
+// Fires when the picker closes without handing anything over. It does not bubble.
+document.addEventListener('cancel', (e) => e.target.matches?.('[data-import]') && nothing(), true);
+function nothing() {
+  const p = $('#im-wait');
+  if (p) p.textContent = 'No photos arrived. If you did choose some, try 5 at a time on Wi-Fi: photos stored in iCloud have to download first.';
+}
 
 async function take(files) {
   await load();
@@ -54,6 +62,7 @@ async function take(files) {
       bad++;
     }
   }
+  source = null;
   const notes = [repeats && `${plural(repeats, 'photo')} skipped, already imported`, bad && `${plural(bad, 'photo')} could not be read`].filter(Boolean);
   if (notes.length) toast(`${notes.join('. ')}.`);
   undo = [];
@@ -118,11 +127,10 @@ const once = (fn) => async (...a) => { if (busy) return; busy = true; try { awai
 on({
   importStart: async () => {
     const n = await waiting();
-    if (n) return openSheet(`<h2>${plural(n, 'page')} waiting for a date</h2><div class="stack"><button class="btn" data-act="importGo">Continue</button><button class="btn ghost" data-act="importPick">Add more photos</button></div>`);
-    openSheet(`<h2>Import old pages</h2><ol class="how-list"><li>Photograph your pages in order, one page per photo, with the date in the picture.</li><li>Choose the photos here. About 50 at a time is comfortable.</li><li>For each page, check the date the app suggests and tap. Missed days take one extra tap.</li></ol>
-      <p class="sub">The photos stay on this phone. You can stop at any point and carry on later.</p><div class="stack"><button class="btn" data-act="importPick">Choose photos</button><button class="link" data-act="closeSheet">Not now</button></div>`);
+    if (n) return openSheet(`<h2>${plural(n, 'page')} waiting for a date</h2><div class="stack"><button class="btn" data-act="importGo">Continue</button>${fileButton('Add more photos', PICK, 'btn ghost')}</div><p class="sub" id="im-wait" role="status">After you tap the check, your iPhone can take a minute to hand over the photos, longer if they are in iCloud. Leave it open.</p>`);
+    openSheet(`<h2>Import old pages</h2><ol class="how-list"><li>Photograph your pages in order, one page per photo, with the date in the picture.</li><li>Choose the photos here. Start with 5 to 10, then go up.</li><li>For each page, check the date the app suggests and tap. Missed days take one extra tap.</li></ol>
+      <p class="sub">The photos stay on this phone. You can stop at any point and carry on later.</p><p class="sub" id="im-wait" role="status">After you tap the check, your iPhone can take a minute to hand over the photos, longer if they are in iCloud. Leave it open.</p><div class="stack">${fileButton('Choose photos', PICK, 'btn')}<button class="link" data-act="closeSheet">Not now</button></div>`);
   },
-  importPick: () => input.click(),
   importGo: async () => { closeSheet(); await load(); undo = []; review(); },
   imStop: () => { stop = true; },
   imClose: () => { hide(); if (q.items.length) toast(`${plural(q.items.length, 'page')} saved for later. Continue from Settings.`); },
@@ -159,5 +167,5 @@ function finished() {
   refresh();
   const total = state.entries.filter((e) => e.source === 'import').length;
   show(`<div class="setup done"><h1>${plural(n, 'page')} added.</h1><p class="lead">You have ${plural(total, 'old day')} in your calendar now.</p><p class="sub center">These pages are only on this phone. Save a backup before you put the notebooks away.</p></div>
-    <footer class="foot"><button class="btn" data-act="importPick">Import more</button><button class="btn ghost" data-act="backup">Save a backup</button><button class="link" data-act="imDone">Done</button></footer>`, 'session');
+    <footer class="foot">${fileButton('Import more', PICK, 'btn')}<button class="btn ghost" data-act="backup">Save a backup</button><button class="link" data-act="imDone">Done</button></footer>`, 'session');
 }
