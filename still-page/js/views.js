@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import { styleName } from './practice.js';
 import { begin, healthURL, loadPhotos, waitingDraft } from './session.js';
+import * as push from './push.js';
 import * as store from './store.js';
 import { $, $$, DEFAULTS, ask, closeSheet, dayName, ensoTag, esc, icon, on, openSheet, paintAll, plural, refresh, setSetting, shareFile, state, toast } from './ui.js';
 
@@ -180,10 +181,10 @@ function settings(v) {
       ${select('settle', 'Time to settle first', [[0, 'None'], [5, '5 sec'], [10, '10 sec'], [30, '30 sec'], [60, '1 min']])}
       ${select('goal', 'Streak goal', goals.map((g) => [g, `${g} days`]))}
       <button class="link" data-act="tryBell">Hear the bell</button></section>
-    <section><h2>Daily reminder</h2><p class="sub">A habit sticks best to something you already do. The reminder goes into your phone's calendar, so it works without an account.</p>
+    <section><h2>Daily reminder</h2><p class="sub">A habit sticks best to something you already do. Tapping the notification opens the app.</p>
       <label class="field"><span>After I…</span><input type="text" data-set="cue" maxlength="80" placeholder="pour my morning coffee" value="${esc(s().cue)}"></label>
-      <label class="field row"><span>Around</span><input type="time" data-set="remindAt" value="${esc(s().remindAt)}"></label>
-      <button class="chip" data-act="remind">${icon('calendar')}Add to my calendar</button></section>
+      <label class="field row"><span>Remind me at</span><input type="time" data-set="remindAt" value="${esc(s().remindAt)}"></label>
+      <div id="push"></div></section>
     <section><h2>Apple Health</h2><p class="sub">Web apps cannot reach Apple Health directly, but a shortcut on your iPhone can pass each sit along as Mindful Minutes.</p>
       <label class="check"><input type="checkbox" data-set="health" ${s().health ? 'checked' : ''}> Offer to save each sit to Apple Health</label>
       <p class="sub">If your ring already sends the same sit to Health, leave this off or the minutes will count twice.</p>
@@ -197,11 +198,14 @@ function settings(v) {
     <section><h2>If it gets heavy</h2><p class="sub">Writing and silence can bring up hard things. If a sit makes you feel worse, open your eyes, feel your feet, and stop. That is good practice, not failure. If it keeps happening, talk to someone you trust or a mental health professional. In the US you can call or text 988 at any hour.</p></section>`;
 }
 function bindSettings() {
+  pushStatus();
   $$('[data-set]', view).forEach((el) => el.addEventListener('change', async () => {
     const k = el.dataset.set;
     const val = el.type === 'checkbox' ? el.checked : typeof DEFAULTS[k] === 'number' ? +el.value : el.value.trim();
     await setSetting({ [k]: val });
     if (k === 'theme') applyTheme();
+    if (k === 'remindAt') pushStatus();
+    if (k === 'cue') refresh();
   }));
   $('#restore').addEventListener('change', async (e) => {
     const f = e.target.files[0];
@@ -214,21 +218,48 @@ function bindSettings() {
     } catch (err) { toast(err instanceof SyntaxError ? 'That file is not a Still Page backup.' : err.message); }
   });
 }
+async function showPushCode() {
+  pushCode = await push.code(s().remindAt);
+  openSheet(`<h2>Connect the daily sender</h2><p>Your phone is ready. While you are testing, GitHub sends the reminder, and it needs this code from your phone.</p>
+    <ol class="how-list"><li><button class="chip" data-act="pushCopy">Copy the code</button><textarea id="code" class="code" readonly rows="2" aria-label="Reminder code">${esc(pushCode)}</textarea></li>
+    <li><a href="${SECRETS}" target="_blank" rel="noopener">Open your GitHub secrets</a> and sign in. Name it <b>STILL_PAGE_PUSH</b>, paste the code as the secret, and save.</li>
+    <li><a href="${RUN}" target="_blank" rel="noopener">Open the sender</a>, tap <b>Run workflow</b>, and lock your phone. A test arrives within a minute or so.</li></ol>
+    <p class="sub">Do this again if you change the time or your time zone, updating the same secret. Keep the code private: anyone who has it can send reminders to this phone. It cannot read your journal.</p>
+    <div class="stack"><button class="link" data-act="closeSheet">Close</button></div>`);
+}
 export function applyTheme() {
   const t = s().theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $('meta[name=theme-color]').content = dark ? '#121918' : '#e9ede8';
   paintAll(view);
 }
-const icsText = (x) => x.replace(/([\\,;])/g, '\\$1').replace(/[\r\n]+/g, ' ');
-export function reminderFile(time, cue, day) {
-  const start = `${day.replace(/-/g, '')}T${time.replace(':', '')}00`;
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Still Page//EN', 'BEGIN:VEVENT', `UID:still-page-${start}`, `DTSTAMP:${start}Z`, `DTSTART:${start}`, 'DURATION:PT20M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:Write a page\\, then sit', `DESCRIPTION:${cue ? icsText(`After I ${cue}, I practice.`) : 'Close the circle.'}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Write a page\\, then sit', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+const SECRETS = 'https://github.com/MattDanese/MattDanese/settings/secrets/actions/new', RUN = 'https://github.com/MattDanese/MattDanese/actions/workflows/still-page-reminder.yml';
+async function pushStatus() {
+  const st = await push.status(s().remindAt).catch(() => 'off'), box = $('#push');
+  if (!box) return;
+  const tools = '<button class="link" data-act="pushPreview">Show it now</button> <button class="link quiet" data-act="pushOff">Turn off</button>';
+  box.innerHTML = {
+    unsupported: '<p class="sub gap">Notifications only work in the installed app. On iPhone: Share, then Add to Home Screen, and open it from there.</p>',
+    denied: '<p class="sub gap">Notifications are blocked. Allow them in iPhone Settings → Notifications → Still Page, then come back.</p>',
+    off: `<button class="chip" data-act="pushOn">${icon('clock')}Turn on notifications</button>`,
+    stale: `<p class="gap">One step left: give the code to your sender.</p><button class="chip" data-act="pushCode">Finish setup</button><div class="links">${tools}</div>`,
+    on: `<p class="gap">Daily at ${esc(new Date(`${state.today}T${s().remindAt}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}, once GitHub has your code.</p><div class="links"><button class="link" data-act="pushCode">Setup steps</button> ${tools}</div>`,
+  }[st];
 }
+let pushCode = '';
 on({
   tryBell: async () => { const a = await import('./audio.js'); a.unlock(); a.bell(); },
-  remind: () => shareFile(new Blob([reminderFile(s().remindAt || '07:00', s().cue, state.today)], { type: 'text/calendar' }), 'still-page-reminder.ics', 'Daily practice'),
+pushOn: async () => { await push.turnOn(); await push.preview(); await pushStatus(); await showPushCode(); },
+  pushPreview: () => push.preview(),
+  pushOff: async () => { await push.turnOff(); await pushStatus(); toast('Reminders are off on this phone.'); },
+  pushCode: () => showPushCode(),
+  pushCopy: async () => {
+    // Copy first: iPhones only allow it directly inside the tap.
+    try { await navigator.clipboard.writeText(pushCode); } catch { $('#code').select(); return toast('Select the code and copy it.'); }
+    await push.markCopied(s().remindAt);
+    toast('Copied.');
+    pushStatus();
+  },
   healthHow: () => openSheet(`<h2>Connect Apple Health</h2><p>You do this once, in the Shortcuts app on your iPhone.</p>
     <ol class="how-list"><li>Tap + to make a new shortcut and name it exactly <b>Still Page</b>.</li>
     <li>Add the action <b>Adjust Date</b>. Set it to subtract <b>Shortcut Input</b> minutes from <b>Current Date</b>.</li>

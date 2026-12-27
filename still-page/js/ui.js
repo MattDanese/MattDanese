@@ -12,7 +12,18 @@ export const state = { entries: [], settings: { ...DEFAULTS }, today: dayKey(), 
 export function refresh() {
   state.today = dayKey();
   state.view = overview(state.entries, state.today);
+  noteForReminder();
   return state.view;
+}
+// A few facts the service worker uses to write the reminder, since it cannot run the app's logic.
+let noted = '';
+function noteForReminder() {
+  const { streak, todayInfo: t } = state.view;
+  const glance = { day: state.today, streak: streak.current, journal: t.journal, sit: t.sit, cue: state.settings.cue };
+  const now = JSON.stringify(glance);
+  if (now === noted) return;
+  noted = now;
+  store.putKV('glance', glance).catch(() => (noted = ''));
 }
 export async function setSetting(patch) {
   Object.assign(state.settings, patch);

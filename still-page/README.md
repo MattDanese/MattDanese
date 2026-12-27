@@ -18,7 +18,7 @@ It works offline. There is no account and no server.
 - **Either order**: write then sit, or sit then write. One flows straight into the other.
 - **Calendar**: every day's circle, pages, photos and sits. Add or edit past days, add sits tracked by a ring or watch, search your pages.
 - **Path**: ten stages from the Zen ox-herding pictures, totals, weekly minutes, seals.
-- **Settings**: calendar reminder, Apple Health shortcut, night theme, backup and restore.
+- **Settings**: daily notification, Apple Health shortcut, night theme, backup and restore.
 
 Why the streaks work the way they do: [docs/gamification.md](docs/gamification.md).
 
@@ -26,7 +26,7 @@ Why the streaks work the way they do: [docs/gamification.md](docs/gamification.m
 
 - **Apple Health**: only native apps can talk to it. The app hands each sit to an iPhone shortcut that you set up once (Settings → Apple Health). It cannot read from Health.
 - **Locked phone**: iPhones pause web apps when the screen locks. The app keeps the screen on while you sit (needs iOS 18.4 or later when installed). If you lock it anyway, the time still counts but the closing bell does not ring.
-- **Notifications**: these need a server, so reminders go through your phone's calendar.
+- **Notifications**: these need a sender outside the phone. For testing that is a GitHub Action, see [push/README.md](push/README.md).
 - **Data lives on one phone.** Save a backup now and then.
 
 ## Code

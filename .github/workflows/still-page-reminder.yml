@@ -1,0 +1,25 @@
+# Sends the daily Still Page reminder. Setup: still-page/push/README.md
+# GitHub often starts scheduled runs late, so a run starts well ahead and waits for the right minute.
+name: Still Page reminder
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch: # "Run workflow" sends a test right away
+permissions:
+  contents: read
+# One at a time. A run that starts while another is waiting goes after it, so nobody is reminded twice.
+concurrency:
+  group: still-page-reminder
+  cancel-in-progress: false
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: still-page/push
+      - run: node still-page/push/send.js
+        env:
+          STILL_PAGE_PUSH: ${{ secrets.STILL_PAGE_PUSH }}
+          SEND_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
