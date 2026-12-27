@@ -270,25 +270,52 @@ export function guessDay(last, today) {
 // Page order: by the time each photo was taken, else by numbered file names, else as chosen.
 export function pageOrder(files) {
   if (files.every((f) => f.taken)) return files.slice().sort((a, b) => (a.taken < b.taken ? -1 : a.taken > b.taken ? 1 : 0));
+  // A few without a date: each stays beside the photo it follows by name, and the rest go by date.
+  if (files.filter((f) => f.taken).length > files.length / 2) {
+    const named = files.slice().sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    let near = named.find((f) => f.taken).taken;
+    return named.map((f) => ({ f, at: (near = f.taken || near), late: f.taken ? 0 : 1 }))
+      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.late - b.late)).map((x) => x.f);
+  }
   const shape = (n) => n.replace(/\d+/g, '#');
   const numbered = files.every((f) => /\d{3}/.test(f.name) && shape(f.name) === shape(files[0].name)) && new Set(files.map((f) => f.name)).size === files.length;
   return numbered ? files.slice().sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) : files;
 }
-// Reads "DateTimeOriginal" from the start of a JPEG. Returns null when there is none.
+// Reads "DateTimeOriginal" from the start of a JPEG or HEIC. Returns null when there is none.
 export function exifDate(b) {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  try {
-    if (v.getUint16(0) !== 0xffd8) return null;
-    for (let p = 2; v.getUint8(p) === 0xff; p += 2 + v.getUint16(p + 2)) {
-      if (v.getUint8(p + 1) !== 0xe1 || v.getUint32(p + 4) !== 0x45786966) continue;
-      const t = p + 10, le = v.getUint16(t) === 0x4949;
+  // The marker is "Exif", two zeros, then the byte order. HEIC files can also use the word alone in their index.
+  for (let p = b.indexOf(0x45); p >= 0 && p + 14 < b.length; p = b.indexOf(0x45, p + 1)) {
+    if (v.getUint32(p) !== 0x45786966 || v.getUint16(p + 4) !== 0) continue;
+    const t = p + 6, order = v.getUint16(t);
+    if (order !== 0x4949 && order !== 0x4d4d) continue;
+    try {
+      const le = order === 0x4949;
       const find = (ifd, tag) => { for (let i = 0, n = v.getUint16(ifd, le); i < n; i++) if (v.getUint16(ifd + 2 + i * 12, le) === tag) return v.getUint32(ifd + 10 + i * 12, le); };
       const sub = find(t + v.getUint32(t + 4, le), 0x8769), at = sub && find(t + sub, 0x9003);
       const s = at && String.fromCharCode(...b.subarray(t + at, t + at + 19));
-      return /^\d{4}(:\d\d){2} (\d\d:){2}\d\d$/.test(s) ? s : null;
-    }
-  } catch { /* cut short or not a JPEG */ }
+      if (/^\d{4}(:\d\d){2} (\d\d:){2}\d\d$/.test(s)) return s;
+    } catch { /* cut short */ }
+  }
   return null;
+}
+// A folder arrives in no particular order and can hold other files.
+export function folderPhotos(files) {
+  const seen = files.filter((f) => !f.name.startsWith('.') && (/^image\//.test(f.type) || /\.(jpe?g|hei[cf]|png|webp)$/i.test(f.name)));
+  return seen.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+}
+// Runs `prepare` on a few items at once but `commit` strictly in order, one at a time.
+export async function inOrder(items, width, prepare, commit) {
+  let next = 0, tail = Promise.resolve(), halted = false;
+  const lane = async () => {
+    while (!halted && next < items.length) {
+      const i = next++;
+      const ready = prepare(items[i], i).then((value) => ({ value }), (error) => ({ error }));
+      const mine = (tail = tail.then(async () => { const r = await ready; if (!halted && (await commit(r, i)) === false) halted = true; }));
+      await mine;
+    }
+  };
+  await Promise.all(Array.from({ length: width }, lane));
 }
 
 // ---------- backup ----------
