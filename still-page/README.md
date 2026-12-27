@@ -28,7 +28,7 @@ Why the streaks work the way they do: [docs/gamification.md](docs/gamification.m
 - **Apple Health**: only native apps can talk to it. The app hands each sit to an iPhone shortcut that you set up once (Settings → Apple Health). It cannot read from Health.
 - **Locked phone**: iPhones pause web apps when the screen locks. The app keeps the screen on while you sit (needs iOS 18.4 or later when installed). If you lock it anyway, the time still counts but the closing bell does not ring.
 - **Notifications**: these need a sender outside the phone. For testing that is a GitHub Action, see [push/README.md](push/README.md).
-- **Data lives on one phone.** Save a backup now and then.
+- **Data lives on one phone.** Save a backup after adding pages. Settings → Check my pages opens every photo and reports anything missing.
 
 ## Code
 

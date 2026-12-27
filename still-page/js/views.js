@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 import { styleName } from './practice.js';
 import { begin, healthURL, loadPhotos, waitingDraft } from './session.js';
-import { waiting } from './importer.js';
+import { queued, waiting } from './importer.js';
 import * as push from './push.js';
 import * as store from './store.js';
 import { $, $$, DEFAULTS, ask, closeSheet, dayName, ensoTag, esc, fileButton, icon, on, openSheet, paintAll, plural, refresh, setSetting, shareFile, state, toast } from './ui.js';
@@ -71,8 +71,10 @@ function today(v) {
       <button data-act="aboutRest"><b>${st.rest}</b><span>${st.rest === 1 ? 'rest day' : 'rest days'} in hand</span></button>
       <div><b>${st.total}</b><span>${st.total === 1 ? 'day' : 'days'} practiced in all</span></div>
     </section>
+    ${unsaved() >= 10 ? `<section class="keep"><p>${plural(unsaved(), 'entry', 'entries')} ${s().lastBackup ? 'may not be in a backup' : 'exist only on this phone'}.</p><button class="chip" data-act="backup">Save a backup</button></section>` : ''}
     <section><h2>This week's intentions</h2><ul class="aims">${v.intentions.map((i) => `<li class="${i.done ? 'done' : ''}"><span>${esc(i.text)}</span><em>${i.done ? icon('check') + '<span class="sr">Kept</span>' : `${i.have} of ${i.need}${i.unit ? ' ' + i.unit : ''}`}</em></li>`).join('')}</ul></section>`;
 }
+const unsaved = () => state.entries.filter((e) => !state.backedUp.has(e.id)).length;
 const toDateLong = (k) => L.toDate(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 function status(d, v) {
   const i = v.days[d];
@@ -206,8 +208,9 @@ function settings(v) {
       <label class="check"><input type="checkbox" data-set="countImported" ${s().countImported ? 'checked' : ''}> Count them in my streak, Path and seals</label></section>
     <section><h2>Appearance</h2>${select('theme', 'Theme', [['auto', 'Match my phone'], ['light', 'Paper'], ['dark', 'Night']])}</section>
     <section><h2>Your data</h2><p class="sub">Your pages, photos and sits are stored only on this phone. Nobody else can read them, and nobody can recover them if the phone is lost, so keep a backup.</p>
-      <p class="sub">${last ? `Last backup: ${new Date(last).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : 'No backup yet'}</p>
+      <p class="sub">${last ? `Last backup: ${new Date(last).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : 'No backup yet'}${unsaved() ? `. ${plural(unsaved(), 'entry', 'entries')} added since, or not confirmed` : ''}</p>
       <div class="adders"><button class="chip" data-act="backup">Save a backup</button>${fileButton('Restore a backup', 'id="restore" accept=".zip,.json,application/zip,application/json" multiple', 'chip')}</div>
+      <button class="chip" data-act="checkPages">Check my pages</button>
       <button class="link danger" data-act="wipe">Delete everything</button></section>
     <section><h2>If it gets heavy</h2><p class="sub">Writing and silence can bring up hard things. If a sit makes you feel worse, open your eyes, feel your feet, and stop. That is good practice, not failure. If it keeps happening, talk to someone you trust or a mental health professional. In the US you can call or text 988 at any hour.</p></section>`;
 }
@@ -226,16 +229,20 @@ function bindSettings() {
     const files = [...e.target.files];
     if (!files.length) return;
     try {
-      let res;
+      let res, added = 0, pics = 0;
       const seen = new Set();
       for (const [i, f] of files.entries()) {
         toast(files.length > 1 ? `Restoring file ${i + 1} of ${files.length}…` : 'Restoring…');
         res = await store.importBackup(f);
         seen.add(res.part);
+        added += res.entries;
+        pics += res.photos;
       }
       state.entries = await store.allEntries();
+      if (seen.size >= res.parts) await markBackedUp(res.ids);
+      refresh();
       render();
-      toast(`${plural(res.entries, 'entry', 'entries')} restored.${res.parts > seen.size ? ` This backup has ${res.parts} files. Restore the others to bring back every photo.` : ''}`);
+      toast(`${added ? `${plural(added, 'entry', 'entries')} restored.` : pics ? `${plural(pics, 'photo')} restored.` : 'Everything in that backup is already here.'}${res.parts > seen.size ? ` This backup has ${res.parts} files. Restore the others to bring back every photo.` : ''}`);
     } catch (err) { toast(err instanceof SyntaxError ? 'That file is not a Still Page backup.' : err.message); }
   });
 }
@@ -269,10 +276,16 @@ async function pushStatus() {
 }
 let pushCode = '';
 let ready = null; // the backup file waiting to be saved
+async function markBackedUp(ids) {
+  state.backedUp = new Set([...state.backedUp, ...ids]);
+  await store.putKV('backedUp', [...state.backedUp]);
+}
 async function backupPart(i) {
   const parts = L.backupParts(state.entries), of = parts.length > 1 ? ` ${i + 1} of ${parts.length}` : '';
   let open = true;
   openSheet(`<h2>Back up your journal</h2><p id="bk">Preparing file${of}…</p>${parts.length > 1 && !i ? '<p class="sub">Your journal is large, so it is split into several files. Keep them all.</p>' : ''}<div class="stack" id="bk-go"></div>`, () => { open = false; ready = null; });
+  const undated = i ? 0 : await waiting();
+  if (undated && open) $('#bk').insertAdjacentHTML('afterend', `<p class="sub">${plural(undated, 'imported page')} without a date ${undated === 1 ? 'is' : 'are'} not included. Date them, then back up again.</p>`);
   const blob = await store.exportPart(parts[i], i + 1, parts.length);
   if (!open) return;
   ready = blob;
@@ -300,6 +313,22 @@ pushOn: async () => { await push.turnOn(); await push.preview(); await pushStatu
     <div class="stack"><a class="btn" href="${healthURL(1)}">Test with 1 minute</a><button class="link" data-act="closeSheet">Close</button></div>
     <p class="sub">The test adds one real minute, which you can delete in Health.</p>`),
 backup: () => backupPart(0),
+  checkPages: async () => {
+    let open = true;
+    openSheet('<h2>Check my pages</h2><p id="ck" role="status">Opening every photo…</p><div id="ck-out"></div><div class="stack"><button class="btn" data-act="closeSheet">Close</button></div>', () => { open = false; });
+    const { good, bytes } = await store.goodPhotos((n, of) => { if (open) $('#ck').textContent = `Opening photo ${n} of ${of}…`; });
+    const a = L.audit(state.entries, good, await queued()), safe = await navigator.storage?.persisted?.().catch(() => false);
+    if (!open) return;
+    const day = (d) => L.toDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const list = (all, f) => `${all.slice(0, 12).map(f).join('<br>')}${all.length > 12 ? `<br>and ${all.length - 12} more` : ''}`;
+    const row = (k, val) => `<div><dt>${k}</dt><dd>${val}</dd></div>`, bad = a.missing.length + a.lostWaiting;
+    $('#ck').textContent = bad ? `${plural(bad, 'page')} ${bad === 1 ? 'has' : 'have'} a photo that will not open. Restoring a backup can bring it back.` : 'Every photo opens. Nothing is missing.';
+    $('#ck-out').innerHTML = `<dl class="check-list">${row('Pages', `${a.pages.toLocaleString()} on ${plural(a.days, 'day')}`)}${row('Photos', `${a.photos.toLocaleString()}, ${Math.round(bytes / 1e6).toLocaleString()} MB`)}${row('Sits', a.sits.toLocaleString())}
+      ${a.first ? row('From', day(a.first)) + row('To', day(a.last)) : ''}${row('Waiting for a date', a.waiting)}${row('Not in a backup', unsaved() || 'None')}${row('Protected storage', safe ? 'On' : 'Not granted')}</dl>
+      ${a.missing.length ? `<h3>Photo will not open</h3><p>${list(a.missing, day)}</p>` : ''}
+      ${a.crowded.length ? `<h3>Days with more than one page</h3><p class="sub">Fine if you wrote twice. If not, one of the dates may be wrong.</p><p>${list(a.crowded, (c) => `${day(c.day)}: ${c.n} pages`)}</p>` : ''}
+      ${a.gaps.length ? `<h3>Longest gaps</h3><p class="sub">Two weeks or more without a page.</p><p>${list(a.gaps, (g) => `${day(g.from)} to ${day(g.to)}`)}</p>` : ''}`;
+  },
   backupSave: async ({ i }) => {
     // Share straight from the tap: iPhones refuse if the file is still being built.
     const parts = L.backupParts(state.entries).length, n = +i;
@@ -307,12 +336,18 @@ backup: () => backupPart(0),
     if (n + 1 < parts) return backupPart(n + 1);
     ready = null;
     await setSetting({ lastBackup: Date.now() });
+    await markBackedUp(state.entries.map((e) => e.id));
     closeSheet();
     render();
     toast('Backup saved.');
   },
   wipe: async () => {
-    if ((await ask('Delete everything?', 'Every page, photo and sit on this phone will be erased. This cannot be undone.', [['no', 'Keep my journal'], ['yes', 'Delete everything', 'danger']])) !== 'yes') return;
+    openSheet(`<h2>Delete everything?</h2><p>This erases ${plural(state.entries.length, 'entry', 'entries')} and every photo on this phone. It cannot be undone.${unsaved() ? ` ${plural(unsaved(), 'entry', 'entries')} may not be in a backup.` : ''}</p>
+      <label class="field"><span>Type DELETE to confirm</span><input type="text" id="wipe-word" autocapitalize="characters" autocomplete="off" autocorrect="off"></label>
+      <div class="stack"><button class="btn" data-act="closeSheet">Keep my journal</button><button class="link danger" data-act="wipeNow">Delete everything</button></div>`);
+  },
+  wipeNow: async () => {
+    if ($('#wipe-word')?.value.trim().toUpperCase() !== 'DELETE') return toast('Nothing was deleted. Type DELETE first.');
     await store.wipe();
     localStorage.removeItem('stillpage.draft');
     localStorage.removeItem('stillpage.sit');

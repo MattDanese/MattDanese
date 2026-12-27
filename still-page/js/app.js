@@ -7,6 +7,7 @@ async function start() {
   try {
     await store.open();
     state.entries = await store.allEntries();
+    state.backedUp = new Set(await store.getKV('backedUp'));
     state.settings = { ...DEFAULTS, ...(await store.getKV('settings')) };
   } catch (err) {
     console.error(err);
