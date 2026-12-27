@@ -1,0 +1,16 @@
+{
+  "name": "Still Page",
+  "short_name": "Still Page",
+  "description": "Write a page, sit in silence, close the circle. A daily journal and meditation practice.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#e9ede8",
+  "theme_color": "#e9ede8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
