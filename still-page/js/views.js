@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import { styleName } from './practice.js';
 import { begin, healthURL, loadPhotos, waitingDraft } from './session.js';
+import { waiting } from './importer.js';
 import * as push from './push.js';
 import * as store from './store.js';
 import { $, $$, DEFAULTS, ask, closeSheet, dayName, ensoTag, esc, icon, on, openSheet, paintAll, plural, refresh, setSetting, shareFile, state, toast } from './ui.js';
@@ -102,7 +103,7 @@ function calendar(v) {
   const days = Array.from({ length: count }, (_, i) => L.addDays(first, i));
   const n = days.filter((d) => v.days[d]?.practiced).length;
   return `
-    <header class="top cal-top"><h1>${esc(L.toDate(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h1>
+    <header class="top cal-top"><h1><button data-act="jump">${esc(L.toDate(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<span class="sr">. Choose another month</span>${icon('down')}</button></h1>
       <div><button class="icon-btn" data-act="month" data-by="-1" aria-label="Previous month">${icon('back')}</button><button class="icon-btn" data-act="month" data-by="1" aria-label="Next month" ${month >= state.today.slice(0, 7) ? 'disabled' : ''}>${icon('next')}</button></div></header>
     <p class="sub">${n ? `${plural(n, 'day')} practiced` : 'No practice this month'}</p>
     <div class="month"><div class="dow" aria-hidden="true">${L.weekDays(state.today).map((d) => `<span>${L.toDate(d).toLocaleDateString(undefined, { weekday: 'narrow' })}</span>`).join('')}</div>
@@ -129,6 +130,17 @@ function results() {
   loadPhotos(box);
 }
 on({
+  jump: () => {
+    const v = state.view, now = state.today.slice(0, 7), counts = {};
+    for (const d in v.days) if (v.days[d].practiced) counts[d.slice(0, 7)] = (counts[d.slice(0, 7)] || 0) + 1;
+    const from = Math.min(+now.slice(0, 4), ...Object.keys(counts).map((m) => +m.slice(0, 4))), years = [];
+    for (let y = +now.slice(0, 4); y >= from; y--) years.push(y);
+    openSheet(`<h2>Go to a month</h2>${years.map((y) => `<h3>${y}</h3><div class="months">${Array.from({ length: 12 }, (_, i) => {
+      const m = `${y}-${String(i + 1).padStart(2, '0')}`, n = counts[m] || 0;
+      return `<button data-act="jumpTo" data-m="${m}" ${m > now ? 'disabled' : ''} aria-label="${esc(L.toDate(`${m}-01`).toLocaleDateString(undefined, { month: 'long' }))} ${y}, ${plural(n, 'day')}" aria-pressed="${m === month}">${esc(L.toDate(`${m}-01`).toLocaleDateString(undefined, { month: 'short' }))}<small>${n || ''}</small></button>`;
+    }).join('')}</div>`).join('')}<div class="stack"><button class="link" data-act="closeSheet">Close</button></div>`);
+  },
+  jumpTo: ({ m }) => { closeSheet(); month = m; picked = m === state.today.slice(0, 7) ? state.today : `${m}-01`; render(); },
   pick: ({ day }) => {
     const was = tab;
     picked = day; query = '';
@@ -189,32 +201,42 @@ function settings(v) {
       <label class="check"><input type="checkbox" data-set="health" ${s().health ? 'checked' : ''}> Offer to save each sit to Apple Health</label>
       <p class="sub">If your ring already sends the same sit to Health, leave this off or the minutes will count twice.</p>
       <button class="link" data-act="healthHow">Set up the shortcut</button></section>
+    <section><h2>Old journals</h2><p class="sub">Bring in photos of pages you wrote before you had the app, and file each one under its own date.</p>
+      <button class="chip" data-act="importStart">${icon('camera')}<span id="import-label">Import old pages</span></button>
+      <label class="check"><input type="checkbox" data-set="countImported" ${s().countImported ? 'checked' : ''}> Count them in my streak, Path and seals</label></section>
     <section><h2>Appearance</h2>${select('theme', 'Theme', [['auto', 'Match my phone'], ['light', 'Paper'], ['dark', 'Night']])}</section>
     <section><h2>Your data</h2><p class="sub">Your pages, photos and sits are stored only on this phone. Nobody else can read them, and nobody can recover them if the phone is lost, so keep a backup.</p>
       <p class="sub">${last ? `Last backup: ${new Date(last).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : 'No backup yet'}</p>
       <div class="adders"><button class="chip" data-act="backup">Save a backup</button><button class="chip" data-act="restore">Restore a backup</button></div>
-      <input type="file" id="restore" accept="application/json,.json" hidden>
+      <input type="file" id="restore" accept=".zip,.json,application/zip,application/json" multiple hidden>
       <button class="link danger" data-act="wipe">Delete everything</button></section>
     <section><h2>If it gets heavy</h2><p class="sub">Writing and silence can bring up hard things. If a sit makes you feel worse, open your eyes, feel your feet, and stop. That is good practice, not failure. If it keeps happening, talk to someone you trust or a mental health professional. In the US you can call or text 988 at any hour.</p></section>`;
 }
 function bindSettings() {
   pushStatus();
+  waiting().then((n) => { if (n && $('#import-label')) $('#import-label').textContent = `Continue import, ${plural(n, 'page')} left`; });
   $$('[data-set]', view).forEach((el) => el.addEventListener('change', async () => {
     const k = el.dataset.set;
     const val = el.type === 'checkbox' ? el.checked : typeof DEFAULTS[k] === 'number' ? +el.value : el.value.trim();
     await setSetting({ [k]: val });
     if (k === 'theme') applyTheme();
     if (k === 'remindAt') pushStatus();
-    if (k === 'cue') refresh();
+    if (k === 'cue' || k === 'countImported') refresh();
   }));
   $('#restore').addEventListener('change', async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
+    const files = [...e.target.files];
+    if (!files.length) return;
     try {
-      const n = await store.importBackup(f);
+      let res;
+      const seen = new Set();
+      for (const [i, f] of files.entries()) {
+        toast(files.length > 1 ? `Restoring file ${i + 1} of ${files.length}…` : 'Restoring…');
+        res = await store.importBackup(f);
+        seen.add(res.part);
+      }
       state.entries = await store.allEntries();
       render();
-      toast(`${plural(n, 'entry', 'entries')} restored.`);
+      toast(`${plural(res.entries, 'entry', 'entries')} restored.${res.parts > seen.size ? ` This backup has ${res.parts} files. Restore the others to bring back every photo.` : ''}`);
     } catch (err) { toast(err instanceof SyntaxError ? 'That file is not a Still Page backup.' : err.message); }
   });
 }
@@ -247,6 +269,17 @@ async function pushStatus() {
   }[st];
 }
 let pushCode = '';
+let ready = null; // the backup file waiting to be saved
+async function backupPart(i) {
+  const parts = L.backupParts(state.entries), of = parts.length > 1 ? ` ${i + 1} of ${parts.length}` : '';
+  let open = true;
+  openSheet(`<h2>Back up your journal</h2><p id="bk">Preparing file${of}…</p>${parts.length > 1 && !i ? '<p class="sub">Your journal is large, so it is split into several files. Keep them all.</p>' : ''}<div class="stack" id="bk-go"></div>`, () => { open = false; ready = null; });
+  const blob = await store.exportPart(parts[i], i + 1, parts.length);
+  if (!open) return;
+  ready = blob;
+  $('#bk').textContent = `File${of} is ready, ${Math.max(0.1, blob.size / 1e6).toFixed(blob.size > 1e7 ? 0 : 1)} MB. Choose Save to Files, somewhere outside this phone if you can, like iCloud Drive.`;
+  $('#bk-go').innerHTML = `<button class="btn" data-act="backupSave" data-i="${i}">Save file${of}</button>`;
+}
 on({
   tryBell: async () => { const a = await import('./audio.js'); a.unlock(); a.bell(); },
 pushOn: async () => { await push.turnOn(); await push.preview(); await pushStatus(); await showPushCode(); },
@@ -267,10 +300,17 @@ pushOn: async () => { await push.turnOn(); await push.preview(); await pushStatu
     <li>Come back here and run the test. Allow access when your iPhone asks.</li></ol>
     <div class="stack"><a class="btn" href="${healthURL(1)}">Test with 1 minute</a><button class="link" data-act="closeSheet">Close</button></div>
     <p class="sub">The test adds one real minute, which you can delete in Health.</p>`),
-  backup: async () => {
-    toast('Preparing your backup…');
-    const blob = await store.exportBackup(s());
-    if (await shareFile(blob, `still-page-${state.today}.json`, 'Still Page backup')) { await setSetting({ lastBackup: Date.now() }); render(); }
+backup: () => backupPart(0),
+  backupSave: async ({ i }) => {
+    // Share straight from the tap: iPhones refuse if the file is still being built.
+    const parts = L.backupParts(state.entries).length, n = +i;
+    if (!(await shareFile(ready, `still-page-${state.today}${parts > 1 ? `-part-${n + 1}-of-${parts}` : ''}.zip`, 'Still Page backup'))) return;
+    if (n + 1 < parts) return backupPart(n + 1);
+    ready = null;
+    await setSetting({ lastBackup: Date.now() });
+    closeSheet();
+    render();
+    toast('Backup saved.');
   },
   restore: () => $('#restore').click(),
   wipe: async () => {

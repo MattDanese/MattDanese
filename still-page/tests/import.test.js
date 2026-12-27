@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../js/logic.js';
+import { crc32, makeZip, openZip } from '../js/zip.js';
+
+const page = (day, x = {}) => ({ id: day, type: 'journal', day, createdAt: 1, text: '', words: 0, photos: ['p' + day], method: 'paper', ...x });
+
+test('suggests the next day, follows someone working backwards, never the future', () => {
+  const t = '2026-12-27';
+  assert.equal(L.guessDay([], t), null);
+  assert.equal(L.guessDay(['2024-02-28'], t), '2024-02-29');
+  assert.equal(L.guessDay(['2024-01-16', '2024-01-19'], t), '2024-01-20');
+  assert.equal(L.guessDay(['2024-01-19', '2024-01-16'], t), '2024-01-15');
+  assert.equal(L.guessDay(['2024-01-16', '2024-01-16'], t), '2024-01-17');
+  assert.equal(L.guessDay([t], t), t);
+  assert.equal(L.daysBetween('2024-03-09', '2024-03-11'), 2);
+});
+test('page order: photo time, then numbered names, then as chosen', () => {
+  const n = (f) => L.pageOrder(f).map((x) => x.name);
+  assert.deepEqual(n([{ name: 'a', taken: '2026:12:27 10:00:02' }, { name: 'b', taken: '2026:12:27 10:00:01' }]), ['b', 'a']);
+  assert.deepEqual(n([{ name: 'IMG_1000.jpg' }, { name: 'IMG_999.jpg' }]), ['IMG_999.jpg', 'IMG_1000.jpg']);
+  assert.deepEqual(n([{ name: 'image.jpg' }, { name: 'image.jpg' }, { name: 'IMG_001.jpg' }]), ['image.jpg', 'image.jpg', 'IMG_001.jpg']);
+});
+test('reads the time a photo was taken', () => {
+  const b = new Uint8Array(100), v = new DataView(b.buffer), t = 12;
+  v.setUint16(0, 0xffd8); v.setUint16(2, 0xffe1); v.setUint16(4, 90); v.setUint32(6, 0x45786966);
+  v.setUint16(t, 0x4949); v.setUint32(t + 4, 8, true);
+  v.setUint16(t + 8, 1, true); v.setUint16(t + 10, 0x8769, true); v.setUint32(t + 18, 26, true);
+  v.setUint16(t + 26, 1, true); v.setUint16(t + 28, 0x9003, true); v.setUint32(t + 36, 44, true);
+  b.set(new TextEncoder().encode('2026:12:27 14:51:55'), t + 44);
+  assert.equal(L.exifDate(b), '2026:12:27 14:51:55');
+  assert.equal(L.exifDate(b.slice(0, 40)), null);
+  assert.equal(L.exifDate(new Uint8Array(3)), null);
+});
+test('imported pages can be shown without counting', () => {
+  const e = Array.from({ length: 40 }, (_, i) => page(L.addDays('2024-01-16', i), { source: 'import' }));
+  e.push(page('2026-12-27'));
+  const all = L.overview(e, '2026-12-27'), own = L.overview(e, '2026-12-27', (x) => x.source !== 'import');
+  assert.equal(all.streak.total, 41);
+  assert.equal(all.streak.best, 40);
+  assert.equal(own.streak.total, 1);
+  assert.equal(own.stage.index, 0);
+  assert.equal(own.seals.find((s) => s.id === 's30').earned, false);
+  assert.ok(own.days['2024-01-20'].practiced);
+});
+test('large journals are split, small ones are not', () => {
+  assert.equal(L.backupParts([]).length, 1);
+  const parts = L.backupParts(Array.from({ length: 1000 }, (_, i) => page(L.addDays('2024-01-16', i))));
+  assert.equal(parts.length, 7);
+  assert.equal(new Set(parts.flat().map((p) => p.id)).size, 1000);
+});
+test('zip round trip, and damage is noticed', async () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  const data = [['a.json', '{"é":1}'], ['photos/b.jpg', 'xyz'.repeat(5000)], ['c', '']].map(([name, s]) => ({ name, bytes: new TextEncoder().encode(s) }));
+  const blob = await makeZip(data), z = await openZip(blob);
+  for (const f of data) assert.deepEqual(await z.get(f.name)(), f.bytes);
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  raw[200] ^= 1;
+  await assert.rejects(async () => { const y = await openZip(new Blob([raw])); for (const g of y.values()) await g(); });
+  await assert.rejects(openZip(blob.slice(0, 500)));
+});
