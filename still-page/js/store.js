@@ -50,12 +50,14 @@ export async function photoURL(id) {
 export const deletePhotos = (ids) => write(['photos'], (tx) => ids.forEach((id) => tx.objectStore('photos').delete(id)));
 
 // Shrinks a camera photo to a readable page of a few hundred KB.
-export async function addPhoto(file) {
+export async function shrink(file) {
   const src = URL.createObjectURL(file);
+  const img = new Image();
+  let timer;
   try {
-    const img = new Image();
     img.src = src;
-    await img.decode();
+    // One photo that never loads must not hold up the rest.
+    await Promise.race([img.decode(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('That photo took too long to open')), 30000); })]);
     const scale = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(img.naturalWidth * scale);
@@ -64,14 +66,24 @@ export async function addPhoto(file) {
     const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.82));
     canvas.width = canvas.height = 0; // phones are slow to free large canvases
     if (!blob) throw new Error('Could not read that photo');
-    const id = newId();
-    const buf = await blob.arrayBuffer();
-    await write(['photos'], (tx) => tx.objectStore('photos').put({ id, buf, type: 'image/jpeg' }));
-    return id;
+    return await blob.arrayBuffer();
   } finally {
+    clearTimeout(timer);
+    img.src = '';
     URL.revokeObjectURL(src);
   }
 }
+export async function addPhoto(file) {
+  const id = newId(), buf = await shrink(file);
+  await write(['photos'], (tx) => tx.objectStore('photos').put({ id, buf, type: 'image/jpeg' }));
+  return id;
+}
+// The photo and the import list are saved together, so closing the app never leaves one without the other.
+export const addImport = (id, buf, list) =>
+  write(['photos', 'kv'], (tx) => {
+    tx.objectStore('photos').put({ id, buf, type: 'image/jpeg' });
+    tx.objectStore('kv').put(list, 'import');
+  });
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
 // ---------- backup ----------

@@ -290,3 +290,4 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--celadon); }
 .file-btn input::file-selector-button { width: 100%; height: 100%; cursor: pointer; }
 .file-btn:focus-within { outline: 2px solid var(--celadon); outline-offset: 3px; }
 #im-wait { margin-top: 14px; }
+#im-wait:empty { display: none; }
