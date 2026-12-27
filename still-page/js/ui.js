@@ -79,6 +79,10 @@ export function paint(canvas, over = {}) {
 }
 export const paintAll = (root = document) => $$('canvas.enso', root).forEach((c) => paint(c));
 
+// A file field laid over its button, so the tap lands on the field itself. iPhones are unreliable
+// when a hidden field is opened from code, or sits behind an open sheet.
+export const fileButton = (label, attrs, cls) => `<span class="${cls} file-btn">${label}<input type="file" ${attrs} aria-label="${esc(label.replace(/<[^>]*>/g, ''))}"></span>`;
+
 // ---------- actions: any element with data-act ----------
 const acts = {};
 export const on = (map) => Object.assign(acts, map);

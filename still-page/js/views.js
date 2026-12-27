@@ -5,7 +5,7 @@ import { begin, healthURL, loadPhotos, waitingDraft } from './session.js';
 import { waiting } from './importer.js';
 import * as push from './push.js';
 import * as store from './store.js';
-import { $, $$, DEFAULTS, ask, closeSheet, dayName, ensoTag, esc, icon, on, openSheet, paintAll, plural, refresh, setSetting, shareFile, state, toast } from './ui.js';
+import { $, $$, DEFAULTS, ask, closeSheet, dayName, ensoTag, esc, fileButton, icon, on, openSheet, paintAll, plural, refresh, setSetting, shareFile, state, toast } from './ui.js';
 
 const view = $('#view'), tabs = $('#tabs');
 let tab = 'today';
@@ -207,8 +207,7 @@ function settings(v) {
     <section><h2>Appearance</h2>${select('theme', 'Theme', [['auto', 'Match my phone'], ['light', 'Paper'], ['dark', 'Night']])}</section>
     <section><h2>Your data</h2><p class="sub">Your pages, photos and sits are stored only on this phone. Nobody else can read them, and nobody can recover them if the phone is lost, so keep a backup.</p>
       <p class="sub">${last ? `Last backup: ${new Date(last).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : 'No backup yet'}</p>
-      <div class="adders"><button class="chip" data-act="backup">Save a backup</button><button class="chip" data-act="restore">Restore a backup</button></div>
-      <input type="file" id="restore" accept=".zip,.json,application/zip,application/json" multiple hidden>
+      <div class="adders"><button class="chip" data-act="backup">Save a backup</button>${fileButton('Restore a backup', 'id="restore" accept=".zip,.json,application/zip,application/json" multiple', 'chip')}</div>
       <button class="link danger" data-act="wipe">Delete everything</button></section>
     <section><h2>If it gets heavy</h2><p class="sub">Writing and silence can bring up hard things. If a sit makes you feel worse, open your eyes, feel your feet, and stop. That is good practice, not failure. If it keeps happening, talk to someone you trust or a mental health professional. In the US you can call or text 988 at any hour.</p></section>`;
 }
@@ -312,7 +311,6 @@ backup: () => backupPart(0),
     render();
     toast('Backup saved.');
   },
-  restore: () => $('#restore').click(),
   wipe: async () => {
     if ((await ask('Delete everything?', 'Every page, photo and sit on this phone will be erased. This cannot be undone.', [['no', 'Keep my journal'], ['yes', 'Delete everything', 'danger']])) !== 'yes') return;
     await store.wipe();
