@@ -197,18 +197,21 @@ export function intentions(entries, days, today) {
 }
 
 // ---------- everything at once ----------
-export function overview(entries, today) {
+// `counts` decides which entries feed the streak, Path and seals. The calendar always shows everything.
+export function overview(entries, today, counts = null) {
   const days = byDay(entries);
-  const st = streak(days, today);
+  const mine = counts ? entries.filter(counts) : entries;
+  const counted = counts ? byDay(mine) : days;
+  const st = streak(counted, today);
   const sum = totals(entries, days);
-  const keys = Object.keys(days).filter((k) => days[k].practiced).sort();
+  const keys = Object.keys(counted).filter((k) => counted[k].practiced).sort();
   const rested = new Set(st.restDays);
   const returned = keys.some((k, i) => {
     if (!i) return false;
     for (let d = addDays(keys[i - 1], 1); d < k; d = addDays(d, 1)) if (!rested.has(d)) return true;
     return false;
   });
-  const facts = { ...st, ...sum, returned };
+  const facts = { ...st, ...(counts ? totals(mine, counted) : sum), returned };
   return {
     days, streak: st, totals: sum, stage: stage(st.total), today, todayInfo: days[today] || { journal: false, sit: false, practiced: false, full: false, seconds: 0, words: 0, entries: [] },
     seals: SEALS.map((s) => ({ ...s, earned: !!s.test(facts) })), intentions: intentions(entries, days, today),
@@ -255,7 +258,49 @@ export function duration(seconds) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
+// ---------- importing old pages ----------
+export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+// The next page is probably the next day, or the day before for someone working backwards.
+export function guessDay(last, today) {
+  if (!last.length) return null;
+  const [a, b] = last.length > 1 ? last : [null, last[0]];
+  const d = addDays(b, a && a > b ? -1 : 1);
+  return d > today ? today : d;
+}
+// Page order: by the time each photo was taken, else by numbered file names, else as chosen.
+export function pageOrder(files) {
+  if (files.every((f) => f.taken)) return files.slice().sort((a, b) => (a.taken < b.taken ? -1 : a.taken > b.taken ? 1 : 0));
+  const shape = (n) => n.replace(/\d+/g, '#');
+  const numbered = files.every((f) => /\d{3}/.test(f.name) && shape(f.name) === shape(files[0].name)) && new Set(files.map((f) => f.name)).size === files.length;
+  return numbered ? files.slice().sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) : files;
+}
+// Reads "DateTimeOriginal" from the start of a JPEG. Returns null when there is none.
+export function exifDate(b) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  try {
+    if (v.getUint16(0) !== 0xffd8) return null;
+    for (let p = 2; v.getUint8(p) === 0xff; p += 2 + v.getUint16(p + 2)) {
+      if (v.getUint8(p + 1) !== 0xe1 || v.getUint32(p + 4) !== 0x45786966) continue;
+      const t = p + 10, le = v.getUint16(t) === 0x4949;
+      const find = (ifd, tag) => { for (let i = 0, n = v.getUint16(ifd, le); i < n; i++) if (v.getUint16(ifd + 2 + i * 12, le) === tag) return v.getUint32(ifd + 10 + i * 12, le); };
+      const sub = find(t + v.getUint32(t + 4, le), 0x8769), at = sub && find(t + sub, 0x9003);
+      const s = at && String.fromCharCode(...b.subarray(t + at, t + at + 19));
+      return /^\d{4}(:\d\d){2} (\d\d:){2}\d\d$/.test(s) ? s : null;
+    }
+  } catch { /* cut short or not a JPEG */ }
+  return null;
+}
+
 // ---------- backup ----------
+export const PART = 150; // photos per backup file, about 75 MB
+// Splits photos by date. Every file also carries all the text, so each one restores on its own.
+export function backupParts(entries) {
+  const all = entries.slice().sort((a, b) => (a.day < b.day ? -1 : 1)).flatMap((e) => (e.photos || []).map((id) => ({ id, day: e.day })));
+  const parts = [];
+  for (let i = 0; i < all.length; i += PART) parts.push(all.slice(i, i + PART));
+  return parts.length ? parts : [[]];
+}
+
 export function validEntry(e) {
   return !!e && typeof e.id === 'string' && /^[\w-]{1,64}$/.test(e.id) && /^\d{4}-\d{2}-\d{2}$/.test(e.day) && Number.isFinite(e.createdAt) &&
     ((e.type === 'sit' && Number.isFinite(e.seconds) && e.seconds >= 0) ||

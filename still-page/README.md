@@ -17,6 +17,7 @@ It works offline. There is no account and no server.
 - **Sit**: 1 to 60 minutes, seven ways of sitting, a synthesized bowl, optional interval bells. Uses clock time, so it stays right if the phone sleeps or the app restarts.
 - **Either order**: write then sit, or sit then write. One flows straight into the other.
 - **Calendar**: every day's circle, pages, photos and sits. Add or edit past days, add sits tracked by a ring or watch, search your pages.
+- **Import old pages**: choose a batch of photos, confirm the suggested date on each, stop and resume any time. Settings → Old journals.
 - **Path**: ten stages from the Zen ox-herding pictures, totals, weekly minutes, seals.
 - **Settings**: daily notification, Apple Health shortcut, night theme, backup and restore.
 
@@ -39,7 +40,8 @@ Plain JavaScript modules. No build step and no dependencies.
 | `js/prompts.js`, `js/practice.js` | The words: prompts, ways of sitting, teachings |
 | `js/session.js` | The write, sit and celebrate flow |
 | `js/views.js` | Today, Calendar, Path, Settings, first run |
-| `js/store.js` | IndexedDB, photos, backup |
+| `js/importer.js` | Bulk import of old journal photos |
+| `js/store.js`, `js/zip.js` | IndexedDB, photos, backup files |
 | `js/enso.js`, `js/audio.js` | The brush and the bell |
 
 ```bash

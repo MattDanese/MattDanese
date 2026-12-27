@@ -5,13 +5,13 @@ import * as store from './store.js';
 
 export const DEFAULTS = {
   onboarded: false, order: 'journal', method: 'type', writeMinutes: 0, sitMinutes: 10, style: 'breath', interval: 'none', settle: 10,
-  goal: 7, theme: 'auto', health: false, seen: [], promptTheme: '', remindAt: '07:00', cue: '', lastBackup: 0,
+  goal: 7, countImported: true, theme: 'auto', health: false, seen: [], promptTheme: '', remindAt: '07:00', cue: '', lastBackup: 0,
 };
 export const state = { entries: [], settings: { ...DEFAULTS }, today: dayKey(), view: null };
 
 export function refresh() {
   state.today = dayKey();
-  state.view = overview(state.entries, state.today);
+  state.view = overview(state.entries, state.today, state.settings.countImported ? null : (e) => e.source !== 'import');
   noteForReminder();
   return state.view;
 }
@@ -66,6 +66,7 @@ const I = {
   path: 'M6 20c0-5 12-4 12-9s-9-3-9-7',
   settings: 'M4 7.500h9M17 7.500h3M4 16.500h3M11 16.500h9M15 5.500v4M9 14.500v4',
   plus: 'M12 5v14M5 12h14',
+  down: 'M7 10l5 5 5-5',
 };
 export const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[name]}"/></svg>`;
 

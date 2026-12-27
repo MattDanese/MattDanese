@@ -18,7 +18,7 @@ let leave = () => {}; // re-renders the tab underneath
 export const setLeave = (fn) => (leave = fn);
 export const sessionOpen = () => !root.hidden;
 
-function show(html, cls) {
+export function show(html, cls) {
   clearInterval(ticker);
   root.className = cls;
   root.innerHTML = html;
@@ -27,7 +27,7 @@ function show(html, cls) {
   $('#app').inert = true;
   fitViewport();
 }
-function hide() {
+export function hide() {
   clearInterval(ticker);
   audio.keepAwake(false);
   root.hidden = true;
@@ -502,6 +502,16 @@ on({
 
 // ---------- adding and removing from the calendar ----------
 on({
+  zoom: (_, el) => {
+    const on = el.getAttribute('aria-pressed') !== 'true', img = el.firstElementChild, box = img.getBoundingClientRect();
+    const e = window.event, fx = e?.clientX ? (e.clientX - box.left) / box.width : 0.5, fy = e?.clientY ? (e.clientY - box.top) / box.height : 0.3;
+    el.setAttribute('aria-pressed', on);
+    if (!on) return;
+    // Keep the tapped spot in view.
+    el.scrollLeft = img.clientWidth * fx - el.clientWidth / 2;
+    el.scrollTop = img.clientHeight * fy - el.clientHeight / 2;
+    el.scrollIntoView({ block: 'nearest' });
+  },
   addPage: ({ day }) => { flow = null; journal({ day }); },
   addSit: ({ day }) => {
     openSheet(`<h2>Add a sit</h2><p>For time you tracked somewhere else, like your ring or watch.</p>
@@ -529,7 +539,7 @@ on({
     } else {
       openSheet(`<p class="for-day">${esc(dayName(e.day, true))}</p>${e.prompt ? `<h2>${esc(e.prompt.text)}</h2>` : ''}
         ${e.text ? `<div class="entry-text">${esc(e.text)}</div>` : ''}
-        ${e.photos.map((p, i) => `<img class="full" data-photo="${esc(p)}" alt="Journal page ${i + 1}">`).join('')}
+        ${e.photos.map((p, i) => `<button class="zoom" data-act="zoom" aria-pressed="false" aria-label="Journal page ${i + 1}. Tap to zoom"><img class="full" data-photo="${esc(p)}" alt=""></button>`).join('')}
         ${!e.text && !e.photos.length ? '<p>Written on paper. No photo yet.</p>' : ''}
         <div class="stack"><button class="btn" data-act="editEntry" data-id="${esc(id)}">${e.photos.length || e.method !== 'paper' ? 'Edit' : 'Add a photo'}</button>
         <button class="btn ghost danger" data-act="dropEntry" data-id="${esc(id)}">Delete</button><button class="link" data-act="closeSheet">Close</button></div>`);

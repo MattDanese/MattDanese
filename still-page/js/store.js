@@ -1,5 +1,6 @@
 // All data stays on the device, in IndexedDB: entries, photos and settings.
 import { validEntry } from './logic.js';
+import { makeZip, openZip } from './zip.js';
 
 let db;
 const wrap = (req) => new Promise((ok, no) => ((req.onsuccess = () => ok(req.result)), (req.onerror = () => no(req.error))));
@@ -61,6 +62,7 @@ export async function addPhoto(file) {
     canvas.height = Math.round(img.naturalHeight * scale);
     canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.82));
+    canvas.width = canvas.height = 0; // phones are slow to free large canvases
     if (!blob) throw new Error('Could not read that photo');
     const id = newId();
     const buf = await blob.arrayBuffer();
@@ -73,42 +75,33 @@ export async function addPhoto(file) {
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
 // ---------- backup ----------
-const toBase64 = (buf) =>
-  new Promise((ok, no) => {
-    const fr = new FileReader();
-    fr.onload = () => ok(fr.result.split(',')[1]);
-    fr.onerror = () => no(fr.error);
-    fr.readAsDataURL(new Blob([buf]));
-  });
 const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
 
-export async function exportBackup(settings) {
+// One backup file: all the writing, plus this part's photos as ordinary JPEGs named by date.
+export async function exportPart(photos, part, parts) {
   const entries = await allEntries();
-  const used = new Set(entries.flatMap((e) => e.photos || []));
-  // Built in parts, because one string holding every photo could get very large.
-  const parts = [`{"app":"still-page","version":1,"exportedAt":${Date.now()},"settings":${JSON.stringify(settings)},"entries":${JSON.stringify(entries)},"photos":[`];
-  let first = true;
-  for (const id of used) {
-    const p = await wrap(store('photos').get(id));
-    if (!p) continue;
-    parts.push(new Blob([(first ? '' : ',') + JSON.stringify({ id: p.id, type: p.type, data: await toBase64(p.buf) })]));
-    first = false;
-  }
-  parts.push(']}');
-  return new Blob(parts, { type: 'application/json' });
+  const names = photos.map((p) => ({ id: p.id, file: `photos/${p.day}-${p.id.slice(0, 8)}-${p.id.slice(-4)}.jpg` }));
+  return makeZip((async function* () {
+    yield { name: 'journal.json', bytes: new TextEncoder().encode(JSON.stringify({ app: 'still-page', version: 2, part, parts, exportedAt: Date.now(), entries, photos: names })) };
+    for (const n of names) {
+      const p = await wrap(store('photos').get(n.id));
+      if (p) yield { name: n.file, bytes: new Uint8Array(p.buf) };
+    }
+  })());
 }
 
 // Merges: nothing already in the app is removed. The same entry id is overwritten by the backup.
 export async function importBackup(file) {
-  const data = JSON.parse(await file.text());
+  const zip = new Uint8Array(await file.slice(0, 2).arrayBuffer())[0] === 0x50 ? await openZip(file) : null; // 'P' of 'PK'
+  const data = JSON.parse(zip ? new TextDecoder().decode(await zip.get('journal.json')?.()) || 'null' : await file.text());
   if (data?.app !== 'still-page' || !Array.isArray(data.entries)) throw new Error('That is not a Still Page backup.');
+  const put = (p) => write(['photos'], (tx) => tx.objectStore('photos').put({ ...p, type: 'image/jpeg' }));
+  for (const p of Array.isArray(data.photos) ? data.photos : []) {
+    if (typeof p?.id !== 'string') continue;
+    if (zip) { const get = zip.get(p.file); if (get) await put({ id: p.id, buf: (await get()).buffer }); }
+    else if (typeof p.data === 'string') await put({ id: p.id, buf: fromBase64(p.data) });
+  }
   const entries = data.entries.filter(validEntry);
-  const photos = (Array.isArray(data.photos) ? data.photos : [])
-    .filter((p) => p && typeof p.id === 'string' && typeof p.data === 'string')
-    .map((p) => ({ id: p.id, type: 'image/jpeg', buf: fromBase64(p.data) }));
-  await write(['entries', 'photos'], (tx) => {
-    entries.forEach((e) => tx.objectStore('entries').put(e));
-    photos.forEach((p) => tx.objectStore('photos').put(p));
-  });
-  return entries.length;
+  await write(['entries'], (tx) => entries.forEach((e) => tx.objectStore('entries').put(e)));
+  return { entries: entries.length, part: data.part || 1, parts: data.parts || 1 };
 }
